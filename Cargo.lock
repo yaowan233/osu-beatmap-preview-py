@@ -860,7 +860,7 @@ dependencies = [
 
 [[package]]
 name = "osu-beatmap-preview-cli"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "bytes",
  "color_quant",
@@ -892,7 +892,7 @@ dependencies = [
 
 [[package]]
 name = "osu-beatmap-preview-core"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "font8x8",
  "getrandom 0.2.17",
