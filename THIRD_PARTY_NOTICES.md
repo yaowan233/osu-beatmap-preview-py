@@ -6,8 +6,8 @@ the MIT License:
 
 > Copyright (c) 2026 xuan_yuan
 
-The core and CLI crates are vendored from upstream v1.6.1
-[`9d58d39af81882ef32cea221d4e807571c12f93f`](https://github.com/2710165659/osu-beatmap-preview/commit/9d58d39af81882ef32cea221d4e807571c12f93f),
+The core and CLI crates are vendored from upstream v1.6.2
+[`c3347b5a472ae2dbc3270c4e8a0778200d1c3e2f`](https://github.com/2710165659/osu-beatmap-preview/commit/c3347b5a472ae2dbc3270c4e8a0778200d1c3e2f),
 with self-contained build assets and compatibility annotations
 for the pinned Rust toolchain. The former rendering patches are included upstream.
 Each crate includes its complete MIT license and
