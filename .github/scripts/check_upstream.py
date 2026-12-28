@@ -4,6 +4,7 @@ import argparse
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -119,6 +120,8 @@ def prepare_update(root: Path, repository: str, current: str, revision: str, tag
 
 
 def main() -> None:
+    # Redirected stdout on Windows can default to cp1252, even on GitHub runners.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare", action="store_true")
     args = parser.parse_args()

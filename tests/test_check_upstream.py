@@ -92,7 +92,10 @@ def test_prepare_upstream_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    subprocess.run([sys.executable, str(script), "--prepare"], cwd=project, check=True)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    output = subprocess.check_output([sys.executable, str(script), "--prepare"], cwd=project)
+    assert "::notice title=Upstream update::固定版本 v1.6.1" in output.decode("utf-8")
     assert not local.exists()
     assert (vendor / moved.relative_to(crates)).read_text() == "// local\n" + source.replace(
         fixture, "../assets/test-fixtures/"
