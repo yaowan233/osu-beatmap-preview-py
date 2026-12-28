@@ -55,8 +55,8 @@ jobs:
           if [[ -z "$remote_branch" ]]; then
             cargo metadata --format-version 1 > /dev/null
             cargo fmt --all --check
-            git diff --check
             git add -- vendor Cargo.toml Cargo.lock README.md THIRD_PARTY_NOTICES.md
+            git diff --cached --check
             git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit -m "chore: update renderer to $UPSTREAM_TAG"
@@ -67,7 +67,7 @@ jobs:
           cat > "$notes" <<EOF
           ## Summary
 
-          同步上游 core 和 CLI，从 ${UPSTREAM_CURRENT} 更新到 ${UPSTREAM_TAG}。
+          同步上游渲染器及其依赖，从 ${UPSTREAM_CURRENT} 更新到 ${UPSTREAM_TAG}。
           [上游变更](${UPSTREAM_REPOSITORY}/compare/${UPSTREAM_CURRENT}...${UPSTREAM_TAG})
 
           ## Evidence
