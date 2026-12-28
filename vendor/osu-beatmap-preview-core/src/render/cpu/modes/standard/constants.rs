@@ -15,7 +15,6 @@ pub mod rules {
     pub const PLAYFIELD_WIDTH: f64 = 512.0;
     pub const PLAYFIELD_HEIGHT: f64 = 384.0;
     pub const BROKEN_GAMEFIELD_ROUNDING_ALLOWANCE: f64 = 1.00041;
-    pub const POST_HIT_FADE_MS: i64 = 120;
     pub const SLIDER_FADE_OUT_MS: i64 = 240;
     pub const SPINNER_FADE_OUT_MS: i64 = 240;
     pub const BREAK_MIN_DURATION_MS: i64 = 650;
@@ -27,9 +26,9 @@ pub mod rules {
     /// 跟随点的淡出提前量（毫秒，对应 lazer `FollowPointConnection.PREEMPT`）。
     pub const FOLLOW_POINT_PREEMPT_MS: f64 = 800.0;
     /// AR=10 时的最小 preempt（毫秒，对应 lazer `OsuHitObject.PREEMPT_MIN`）：
-    /// 更短的 preempt 会让跟随点按同一比例整体加快。
+    /// 更短的 preempt 会按同一比例缩短提前量。
     pub const FOLLOW_POINT_PREEMPT_MIN_MS: f64 = 450.0;
-    /// 跟随点淡入与淡出时长的上限（毫秒，对应 lazer `OsuHitObject.TimeFadeIn`）。
+    /// 跟随点淡入与淡出的固定时长（毫秒）。
     pub const FOLLOW_POINT_FADE_IN_MS: f64 = 400.0;
 }
 

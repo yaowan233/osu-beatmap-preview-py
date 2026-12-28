@@ -1,0 +1,5 @@
+repository = "https://github.com/2710165659/osu-beatmap-preview"
+revision = "f6e222384b136bffe03c8c0c3106ed4a15baee59"
+version = "1.7.0"
+license = "MIT"
+changes = ["固定 crate 版本及 MIT 许可证", "移除测试文件的重复 cfg(test)，保留模块入口的测试条件"]

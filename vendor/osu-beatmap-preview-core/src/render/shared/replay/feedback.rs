@@ -111,6 +111,8 @@ fn bitmap_label(text: &str, scale: f64, spacing: f64, color: [u8; 3]) -> Img {
     image
 }
 
+const JUDGEMENT_DURATION_MS: f64 = 800.0;
+
 pub(crate) fn draw_judgement(
     target: &mut impl OverlayCanvas,
     visuals: &FeedbackVisuals,
@@ -120,6 +122,9 @@ pub(crate) fn draw_judgement(
     scale: f64,
     age: f64,
 ) -> bool {
+    if !(0.0..JUDGEMENT_DURATION_MS).contains(&age) {
+        return false;
+    }
     // OsuArgonSkinTransformer 在 PRO 中隐藏 Great 的整个判定组件，包括环形粒子。
     let (label, small, large, travel) = match result {
         HitResult::Ok => (1, 4, 0, 31.2),
@@ -127,10 +132,7 @@ pub(crate) fn draw_judgement(
         HitResult::Miss => (3, 0, 0, 0.0),
         _ => return false,
     };
-    let duration = 800.0;
-    if !(0.0..duration).contains(&age) {
-        return false;
-    }
+    let duration = JUDGEMENT_DURATION_MS;
     let missed = !result.is_hit();
     let parent_alpha = 1.0 - age / duration;
     let expansion = if missed {
@@ -178,7 +180,7 @@ fn out_quint(t: f64) -> f64 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
 }
 
-fn random(seed: &mut u64) -> f64 {
+pub(crate) fn random(seed: &mut u64) -> f64 {
     *seed = seed.wrapping_add(0x9e3779b97f4a7c15);
     let mut value = *seed;
     value = (value ^ (value >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);

@@ -64,38 +64,36 @@ fn draw_input(
             (input.keys & 16 != 0, "B3"),
         ],
     );
-    draw_cursor(image, context, visuals, input, time);
+    draw_cursor(image, context, gameplay, visuals, input, time);
 }
 
 fn draw_cursor(
     image: &mut impl OverlayCanvas,
     context: &RenderContext,
+    gameplay: &GameplayTimeline,
     visuals: &ReplayVisuals,
     input: crate::gameplay::InputSnapshot,
     time: f64,
 ) {
-    visuals.cursor.visit_trail(
-        time as i64,
-        context.frame_layout.scale,
-        |from, to, width, alpha| {
-            image.blend_line(
-                from[0],
-                from[1],
-                to[0],
-                to[1],
-                width,
-                [255, 255, 255, alpha],
-            );
-        },
-    );
-    if let Some(cursor) = input.cursor {
+    let position = input.cursor.map(|cursor| {
         let (x, y) = to_frame_point(cursor[0] as f64, cursor[1] as f64, &context.frame_layout);
-        if let Some(sprite) = visuals.cursor.sprite_at(time as i64) {
+        [x, y]
+    });
+    visuals.cursor.draw(
+        image,
+        time,
+        context,
+        position,
+        |id, time| {
+            let state = &gameplay.objects[id];
+            state.tracking_at(time) || state.spinning_at(time)
+        },
+        |image, sprite, x, y| {
             image.shared_sprite(
                 sprite,
                 (x - sprite.w as f64 / 2.0).round() as i64,
                 (y - sprite.h as f64 / 2.0).round() as i64,
             );
-        }
-    }
+        },
+    );
 }
