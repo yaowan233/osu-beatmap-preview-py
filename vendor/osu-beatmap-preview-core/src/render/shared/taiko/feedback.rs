@@ -1,6 +1,8 @@
-//! Taiko 判定反馈遵循游戏内 Argon PRO 2022 的可见性与动画节奏。
+//! Taiko 的 Legacy 爆光位于音符后方，Argon PRO 判定文字作为前景回退。
 use crate::gameplay::events::HitResult;
 use crate::render::shared::replay::{feedback::FeedbackVisuals, overlay::OverlayCanvas};
+use crate::render::skin::centered;
+use crate::skin::{Skin, SkinAnimationMode};
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_judgement(
@@ -9,10 +11,10 @@ pub(super) fn draw_judgement(
     result: HitResult,
     event_id: usize,
     position: [f64; 2],
-    scale: f64,
     lane_height: i64,
     age: f64,
 ) -> bool {
+    let scale = lane_height as f64 / crate::render::cpu::modes::taiko::constants::TAIKO_BASE_HEIGHT;
     // TaikoArgonSkinTransformer 对 PRO 的 Great 返回空组件，文字和环形粒子一并隐藏。
     // 命中物件的飞行动画由独立绘制流程处理，不受判定组件可见性影响。
     let (label, small, large, travel) = match result {
@@ -75,6 +77,68 @@ pub(super) fn draw_judgement(
     true
 }
 
+pub(super) fn explosion(skin: &Skin, result: HitResult) -> Option<&crate::skin::SkinAnimation> {
+    match result {
+        HitResult::Great => skin.taiko.hit_300.as_ref(),
+        HitResult::Ok => skin.taiko.hit_100.as_ref(),
+        HitResult::Miss => skin.taiko.hit_0.as_ref(),
+        _ => None,
+    }
+}
+
+pub(super) fn draw_explosion(
+    target: &mut impl OverlayCanvas,
+    skin: &Skin,
+    result: HitResult,
+    second_age: Option<f64>,
+    position: [f32; 2],
+    scale: f32,
+    age: f64,
+) {
+    let Some(normal) = explosion(skin, result) else {
+        return;
+    };
+    let strong = match result {
+        HitResult::Great => skin.taiko.hit_300k.as_ref(),
+        HitResult::Ok => skin.taiko.hit_100k.as_ref(),
+        _ => None,
+    };
+    let alpha = (age / 120.0).min((300.0 - age) / 180.0);
+    if alpha <= 0.0 {
+        return;
+    }
+    let zoom = if normal.frames().len() > 1 {
+        1.0
+    } else if age < 96.0 {
+        0.6 + 0.5 * age / 96.0
+    } else if age < 144.0 {
+        1.1 - 0.2 * (age - 96.0) / 48.0
+    } else {
+        0.9 + 0.1 * ((age - 144.0) / 24.0).min(1.0)
+    };
+    let mut draw = |anim: &crate::skin::SkinAnimation, opacity: f64| {
+        if opacity <= 0.0 {
+            return;
+        }
+        if let Some(sprite) = anim.frame_at_fps(age, 60.0, SkinAnimationMode::HoldLast) {
+            let mut spec = centered(
+                position,
+                sprite.logical_size().map(|v| v * scale * zoom as f32),
+            );
+            spec.color[3] = (alpha * opacity * 255.0).round() as u8;
+            target.skin_sprite(sprite, spec);
+        }
+    };
+    // 两张贴图从第一击同时计时，只有实际命中的第二击触发交叉淡化。
+    if let (Some(strong), Some(elapsed)) = (strong, second_age) {
+        let mix = out_quint(elapsed / 50.0);
+        draw(normal, 1.0 - mix);
+        draw(strong, mix);
+    } else {
+        draw(normal, 1.0);
+    }
+}
+
 fn out_quint(t: f64) -> f64 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(5)
 }
@@ -100,7 +164,7 @@ mod tests {
     fn taiko_pro_results_use_game_particle_counts_and_text_motion() {
         let visuals = FeedbackVisuals::new_taiko(1.0, None);
         let position = [120.0, 200.0];
-        let lane_height = 100;
+        let lane_height = 200;
         for (result, expected_count) in [
             (HitResult::Ok, 5),
             (HitResult::Meh, 4),
@@ -113,7 +177,6 @@ mod tests {
                 result,
                 10,
                 position,
-                1.0,
                 lane_height,
                 0.0,
             ));
@@ -151,7 +214,6 @@ mod tests {
             HitResult::Miss,
             11,
             position,
-            1.0,
             lane_height,
             50.0,
         );
@@ -180,8 +242,7 @@ mod tests {
                     HitResult::Great,
                     10,
                     [120.0, 200.0],
-                    scale,
-                    (100.0 * scale) as i64,
+                    (200.0 * scale) as i64,
                     age,
                 ));
                 assert!(!draw_judgement(
@@ -190,13 +251,55 @@ mod tests {
                     HitResult::Great,
                     10,
                     [120.0, 200.0],
-                    scale,
-                    (100.0 * scale) as i64,
+                    (200.0 * scale) as i64,
                     age,
                 ));
                 assert!(scene.finish().commands.is_empty());
                 assert!(image.data.iter().all(|byte| *byte == 0));
             }
+        }
+    }
+
+    #[test]
+    fn legacy_strong_sprite_crossfades_only_after_the_second_hit() {
+        use crate::{
+            render::Img,
+            skin::{SkinAnimation, SkinSprite},
+        };
+        let sprite = || SkinSprite::new(Arc::new(Img::new(32, 32, [255; 4])), false);
+        let mut skin = Skin::default();
+        let normal = sprite();
+        let strong = sprite();
+        skin.taiko.hit_300 = Some(SkinAnimation::single(normal.clone()));
+        skin.taiko.hit_300k = Some(SkinAnimation::single(strong.clone()));
+        for (age, second, expected) in [
+            (120.0, None, vec![false]),
+            (40.0, Some(10.0), vec![false, true]),
+            (120.0, Some(90.0), vec![true]),
+            (300.0, None, vec![]),
+        ] {
+            let mut builder = FrameSceneBuilder::new(200, 200, age as i64);
+            draw_explosion(
+                &mut builder,
+                &skin,
+                HitResult::Great,
+                second,
+                [100.0; 2],
+                1.0,
+                age,
+            );
+            let scene = builder.finish();
+            let actual: Vec<_> = scene
+                .commands
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    DrawCommand::TransformedSprite { resource, .. } => {
+                        Some(Arc::ptr_eq(&scene.resources[resource], &strong.image))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(actual, expected);
         }
     }
 }

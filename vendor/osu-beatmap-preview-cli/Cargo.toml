@@ -1,6 +1,6 @@
 [package]
 name = "osu-beatmap-preview-cli"
-version = "1.6.1"
+version = "1.7.0"
 edition = "2021"
 license = "MIT"
 publish = false
@@ -13,6 +13,7 @@ serde_yaml = "0.9"
 
 [dependencies]
 osu-beatmap-preview-core = { path = "../osu-beatmap-preview-core", features = ["replay"] }
+osu-beatmap-preview-skin = { path = "../osu-beatmap-preview-skin" }
 lexopt = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"

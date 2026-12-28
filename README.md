@@ -4,8 +4,8 @@
 Python 原生扩展。渲染器通过 PyO3 直接运行在 Python 进程内，不需要下载、配置或启动额外的
 可执行文件。
 
-> 当前为早期开发版本。0.1.16 使用上游 v1.6.1 的固定提交
-> [`9d58d39`](https://github.com/2710165659/osu-beatmap-preview/commit/9d58d39af81882ef32cea221d4e807571c12f93f)。
+> 当前为早期开发版本。0.1.16 使用上游 v1.7.0 的固定提交
+> [`f6e2223`](https://github.com/2710165659/osu-beatmap-preview/commit/f6e222384b136bffe03c8c0c3106ed4a15baee59)。
 > 渲染器、CLI 和构建资源随仓库分发，确保各平台 wheel 使用相同的渲染行为。
 
 ## 安装

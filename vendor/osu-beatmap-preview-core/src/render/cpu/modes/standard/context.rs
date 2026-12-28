@@ -50,6 +50,21 @@ impl FrameLayout {
 pub struct ComboInfo {
     pub color: [u8; 3],
     pub number: u32,
+    skin_color_index: Option<usize>,
+}
+
+impl ComboInfo {
+    /// 谱面自带 `[Colours]` 时保留 `self.color`，否则优先按皮肤连击色取色。
+    pub fn color_for_skin(self, skin: Option<&crate::skin::Skin>) -> [u8; 3] {
+        if let (Some(index), Some(skin)) = (self.skin_color_index, skin) {
+            let colours = &skin.config.colours.combo_colours;
+            if !colours.is_empty() {
+                let rgba = colours[index % colours.len()];
+                return [rgba[0], rgba[1], rgba[2]];
+            }
+        }
+        self.color
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +73,8 @@ pub struct RenderSettings {
     pub object_scale: f64,
     pub preempt_ms: i64,
     pub fade_in_ms: f64,
+    pub hit_animations: bool,
+    pub hit_lighting: bool,
     pub hidden: bool,
     pub hidden_only_approach: bool,
     pub traceable: bool,
@@ -125,7 +142,7 @@ pub struct RenderCache {
     /// 滑条球方向箭头：白色图标，按旋转角度（度，取整）缓存。
     pub ball_arrows: HashMap<i64, Img>,
     pub slider_tick_sprites: HashMap<(i64, [u8; 3]), Img>,
-    /// 跟随点图标：按（像素高度, 旋转角度）缓存，两者的取值都很少。
+    /// 跟随点图标：按（像素高度，旋转角度）缓存，两者的取值都很少。
     pub follow_point_sprites: HashMap<(i64, i64), Img>,
 }
 
@@ -164,7 +181,6 @@ pub struct RenderContext {
     pub style: crate::render::shared::standard::style::StandardRenderStyle,
     pub frame_layout: FrameLayout,
     pub frame_circle_diameter: i64,
-    pub slider_body_width: i64,
     pub spinner_size: i64,
     pub spinner_od: f64,
     pub spinner_rate: f64,
@@ -183,7 +199,41 @@ pub struct RenderContext {
     pub flashlight: Option<super::visibility::StandardFlashlightCache>,
     /// 自动光标轨迹与精灵在最终布局确定后按需初始化，并跨导出线程共享。
     pub autoplay: Option<super::autoplay::AutoplayCache>,
+    /// 外部加载的 osu! 皮肤，为 None 时保持默认程序化渲染。
+    pub custom_skin: Option<Arc<crate::skin::Skin>>,
     pub show_cursor: bool,
+    pub(super) cursor_particles: Option<super::autoplay::particles::Sources>,
+}
+
+impl RenderContext {
+    pub(crate) fn cursor_scale(&self) -> f64 {
+        let mut scale = self.frame_layout.scale * self.style.cursor_scale;
+        if self.style.auto_cursor_size {
+            // lazer 的光标使用 Mod 生效后的 CS，但不包含旧版判定半径的舍入补偿。
+            let cs_scale = self.settings.object_scale as f32
+                / super::constants::BROKEN_GAMEFIELD_ROUNDING_ALLOWANCE as f32;
+            scale *= f64::from(1.8 * cs_scale);
+        }
+        scale
+    }
+
+    pub fn slider_body_widths(&self, legacy: bool) -> (f64, f64) {
+        use super::constants::{ARGON_SLIDER_BORDER_PORTION, ARGON_SLIDER_WIDTH_RATIO};
+
+        let diameter = self.frame_circle_diameter as f64;
+        if legacy {
+            // Legacy 的 128px 圈两侧各留 5px 阴影，可见边框每侧占 7px。
+            (diameter * 118.0 / 128.0, diameter * 104.0 / 128.0)
+        } else {
+            let outer = diameter * ARGON_SLIDER_WIDTH_RATIO;
+            (outer, outer * (1.0 - ARGON_SLIDER_BORDER_PORTION))
+        }
+    }
+
+    pub fn with_skin(mut self, skin: Option<Arc<crate::skin::Skin>>) -> Self {
+        self.custom_skin = skin;
+        self
+    }
 }
 
 pub struct RowTiming {
@@ -272,6 +322,8 @@ pub fn build_render_settings(beatmap: &Beatmap, mods: Option<&ModSettings>) -> R
         object_scale: scale,
         preempt_ms,
         fade_in_ms,
+        hit_animations: false,
+        hit_lighting: false,
         hidden,
         hidden_only_approach: false,
         traceable,
@@ -364,6 +416,7 @@ pub fn build_combo_info(
         combo_info.push(ComboInfo {
             color: combo_colors[color_index % combo_colors.len()],
             number,
+            skin_color_index: (!colors_from_beatmap).then_some(combo_index),
         });
         previous_was_spinner = is_spinner;
     }
@@ -408,7 +461,23 @@ fn build_context(
     stack: bool,
 ) -> RenderContext {
     let skin = load_skin(beatmap);
-    let settings = build_render_settings(beatmap, mods);
+    let mut settings = build_render_settings(beatmap, mods);
+    let config = crate::config::current();
+    let standard = &config.render.standard;
+    (settings.hit_animations, settings.hit_lighting) = match output_format {
+        crate::render::geometry::OutputFormat::Png => (
+            standard.png.style.HIT_ANIMATIONS,
+            standard.png.style.HIT_LIGHTING,
+        ),
+        crate::render::geometry::OutputFormat::Gif => (
+            standard.gif.style.HIT_ANIMATIONS,
+            standard.gif.style.HIT_LIGHTING,
+        ),
+        crate::render::geometry::OutputFormat::Mp4 => (
+            standard.mp4.style.HIT_ANIMATIONS,
+            standard.mp4.style.HIT_LIGHTING,
+        ),
+    };
     let style = crate::render::shared::standard::style::StandardRenderStyle::current(output_format);
     if stack {
         super::stacking::apply_stacking(
@@ -465,6 +534,9 @@ fn build_context(
         style,
         spinner_od,
         spinner_rate: mods.map_or(1.0, |mods| mods.speed_multiplier),
+        cursor_particles: style
+            .show_cursor
+            .then(|| super::autoplay::particles::Sources::new(beatmap, &hit_objects)),
         hit_objects,
         combo_info,
         follow_points,
@@ -472,12 +544,6 @@ fn build_context(
         settings,
         frame_layout,
         frame_circle_diameter,
-        slider_body_width: py_round(
-            settings.circle_diameter as f64
-                * crate::render::cpu::modes::standard::constants::ARGON_SLIDER_WIDTH_RATIO
-                * frame_layout.scale,
-        )
-        .max(1),
         spinner_size: py_round(
             crate::render::cpu::modes::standard::constants::PLAYFIELD_WIDTH
                 .min(crate::render::cpu::modes::standard::constants::PLAYFIELD_HEIGHT)
@@ -505,6 +571,7 @@ fn build_context(
         spun_out: mods.is_some_and(|mods| mods.spun_out),
         autoplay: (style.show_cursor || mods.is_some_and(|mods| mods.flashlight))
             .then(super::autoplay::AutoplayCache::new),
+        custom_skin: None,
         show_cursor: style.show_cursor,
     }
 }
@@ -551,6 +618,9 @@ pub fn build_replay_context(
         false,
     );
     // 几何已翻转和堆叠，渲染只应用难度与可见性，禁止再次变换物件或光标。
+    context.cursor_particles.get_or_insert_with(|| {
+        super::autoplay::particles::Sources::new(beatmap, &context.hit_objects)
+    });
     context.autoplay = None;
     context.flashlight = None;
     context.show_cursor = false;
@@ -687,45 +757,15 @@ pub fn gif_frame_origin(segment_index: usize) -> (i64, i64) {
 // ——— 可见索引 ———
 
 pub fn build_visible_indexes_by_snapshot(
-    hit_objects: &[StandardHitObject],
+    context: &RenderContext,
     snapshot_times: &[i64],
-    preempt_ms: i64,
 ) -> Vec<Vec<usize>> {
-    let mut visible_starts: Vec<(i64, usize)> = hit_objects
-        .iter()
-        .enumerate()
-        .map(|(i, o)| (o.start_time - preempt_ms, i))
-        .collect();
-    visible_starts.sort_unstable();
-    let mut visible_ends: Vec<(i64, usize)> = hit_objects
-        .iter()
-        .enumerate()
-        .map(|(i, o)| (visible_end_time(o), i))
-        .collect();
-    visible_ends.sort_unstable();
-
-    let mut active_indexes: Vec<usize> = Vec::new();
-    let mut start_pointer = 0usize;
-    let mut end_pointer = 0usize;
-    let mut visible_groups = Vec::with_capacity(snapshot_times.len());
-
-    for &snapshot_time in snapshot_times {
-        while start_pointer < visible_starts.len()
-            && visible_starts[start_pointer].0 <= snapshot_time
-        {
-            active_indexes.push(visible_starts[start_pointer].1);
-            start_pointer += 1;
-        }
-        while end_pointer < visible_ends.len() && visible_ends[end_pointer].0 < snapshot_time {
-            let ended_index = visible_ends[end_pointer].1;
-            if let Some(pos) = active_indexes.iter().position(|&v| v == ended_index) {
-                active_indexes.remove(pos);
-            }
-            end_pointer += 1;
-        }
-        visible_groups.push(active_indexes.iter().rev().copied().collect());
-    }
-    visible_groups
+    let index = VisibleIndexCache::for_skin(
+        &context.hit_objects,
+        &context.settings,
+        context.custom_skin.as_deref(),
+    );
+    snapshot_times.iter().map(|&time| index.at(time)).collect()
 }
 
 /// 预先排序可见性边界，供实时渲染逐帧复用，避免每帧对整张谱面排序。
@@ -734,11 +774,52 @@ pub struct VisibleIndexCache {
 }
 
 impl VisibleIndexCache {
-    pub fn new(hit_objects: &[StandardHitObject], preempt_ms: i64) -> Self {
+    pub fn new(hit_objects: &[StandardHitObject], settings: &RenderSettings) -> Self {
+        Self::build(hit_objects, settings, settings.hit_lighting, |slider| {
+            settings.max_head_lifetime(slider)
+        })
+    }
+
+    fn for_skin(
+        hit_objects: &[StandardHitObject],
+        settings: &RenderSettings,
+        skin: Option<&crate::skin::Skin>,
+    ) -> Self {
+        let lighting = settings.hit_lighting && skin.is_some_and(|s| s.standard.lighting.is_some());
+        Self::build(hit_objects, settings, lighting, |slider| {
+            settings.head_lifetime(slider, skin)
+        })
+    }
+
+    fn build(
+        hit_objects: &[StandardHitObject],
+        settings: &RenderSettings,
+        lighting: bool,
+        lifetime: impl Fn(bool) -> i64,
+    ) -> Self {
+        let circle = lifetime(false);
+        let slider = lifetime(true);
+        let tail_duration = if lighting {
+            crate::render::shared::standard::circle::LIGHTING_MS
+        } else {
+            0
+        };
         Self {
             visibility: crate::render::shared::standard::visibility::ObjectVisibility::new(
                 hit_objects.iter().enumerate().map(|(id, object)| {
-                    (object.start_time - preempt_ms, visible_end_time(object), id)
+                    (
+                        object.start_time - settings.preempt_ms,
+                        visible_end_time(
+                            object,
+                            if object.hit_type & 2 != 0 {
+                                slider
+                            } else {
+                                circle
+                            },
+                        )
+                        .max(object.end_time.saturating_add(tail_duration)),
+                        id,
+                    )
                 }),
             ),
         }
@@ -749,16 +830,16 @@ impl VisibleIndexCache {
     }
 }
 
-pub fn visible_end_time(hit_object: &StandardHitObject) -> i64 {
-    if hit_object.hit_type & 2 != 0 {
-        return hit_object.end_time
-            + crate::render::cpu::modes::standard::constants::SLIDER_FADE_OUT_MS;
-    }
+pub(crate) fn visible_end_time(hit_object: &StandardHitObject, head_duration: i64) -> i64 {
     if hit_object.hit_type & 8 != 0 {
-        return hit_object.end_time
-            + crate::render::cpu::modes::standard::constants::SPINNER_FADE_OUT_MS;
+        return hit_object.end_time + standard_constants::SPINNER_FADE_OUT_MS;
     }
-    hit_object.start_time + crate::render::cpu::modes::standard::constants::POST_HIT_FADE_MS
+    let head_end = hit_object.start_time.saturating_add(head_duration);
+    if hit_object.hit_type & 2 != 0 {
+        head_end.max(hit_object.end_time + standard_constants::SLIDER_FADE_OUT_MS)
+    } else {
+        head_end
+    }
 }
 
 // ——— 坐标变换 ———
@@ -894,6 +975,8 @@ mod tests {
             object_scale: 0.5,
             preempt_ms: 1200,
             fade_in_ms: 400.0,
+            hit_animations: false,
+            hit_lighting: false,
             hidden: false,
             hidden_only_approach: false,
             traceable: false,
@@ -993,8 +1076,8 @@ mod tests {
                     content_context.frame_circle_diameter
                 );
                 assert_eq!(
-                    video_context.slider_body_width,
-                    content_context.slider_body_width
+                    video_context.slider_body_widths(false),
+                    content_context.slider_body_widths(false)
                 );
                 assert_eq!(
                     video_context.slider_follow_size,
@@ -1035,7 +1118,7 @@ mod tests {
                     context.frame_layout.frame_width,
                     context.frame_layout.frame_height,
                     context.frame_circle_diameter,
-                    context.slider_body_width,
+                    context.slider_body_widths(false),
                     context.slider_follow_size,
                     context.spinner_size,
                 )

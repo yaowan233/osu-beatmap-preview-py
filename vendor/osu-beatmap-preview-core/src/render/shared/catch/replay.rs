@@ -1,6 +1,5 @@
 //! Catch 回放共享画面：真实接盘、堆叠与拖尾，复用主模式 HUD 和按键布局。
-use super::replay::{
-    feedback::{self, FeedbackVisuals},
+use crate::render::shared::replay::{
     font::ArgonFont,
     hud::{self, HudLayout, HudVisuals},
     overlay::OverlayCanvas,
@@ -33,8 +32,7 @@ pub struct ReplayRenderPlan {
     catcher: CatcherDisplay,
     flashlight: Option<VisibilityTimeline>,
     hud: HudVisuals,
-    feedback: FeedbackVisuals,
-    misses: Vec<(f64, f64, Arc<Img>)>,
+    misses: Vec<(f64, usize, Arc<Img>)>,
 }
 impl ReplayRenderPlan {
     pub fn new(
@@ -57,7 +55,8 @@ impl ReplayRenderPlan {
         } else {
             animation::build_video_animation_layout(prepared.cs, prepared.ar, format)
         }
-        .with_hidden_kiai(&prepared.beatmap, Some(&prepared.mods.settings));
+        .with_hidden_kiai(&prepared.beatmap, Some(&prepared.mods.settings))
+        .with_kiai(&prepared.beatmap);
         if let Some((width, height)) = dimensions {
             let dx = (i64::from(width) - layout.frame_width) / 2;
             let dy = (i64::from(height) - layout.frame_height) / 2;
@@ -77,8 +76,7 @@ impl ReplayRenderPlan {
             prepared.mods.settings.flashlight.then(|| {
                 VisibilityTimeline::from_replay(&gameplay, &prepared.beatmap.break_periods)
             });
-        let hud = HudVisuals::new(&gameplay, font.clone(), layout.render_scale, [1.0; 3]);
-        let feedback = FeedbackVisuals::new(layout.render_scale, font.as_ref());
+        let hud = HudVisuals::new(&gameplay, font, layout.render_scale, [1.0; 3]);
         let mut sprites = std::collections::HashMap::new();
         let misses = gameplay
             .events
@@ -108,7 +106,7 @@ impl ReplayRenderPlan {
                     );
                     Arc::new(sprite)
                 }));
-                (event.time, object.x, sprite)
+                (event.time, event.object_id, sprite)
             })
             .collect();
         Ok(Self {
@@ -121,21 +119,32 @@ impl ReplayRenderPlan {
             catcher,
             flashlight,
             hud,
-            feedback,
             misses,
         })
     }
     pub fn draw_frame(&self, image: &mut Img, time: i64) {
-        *image = animation::render_object_frame(
+        self.draw_frame_with_skin(image, time, None);
+    }
+    pub fn draw_frame_with_skin(
+        &self,
+        image: &mut Img,
+        time: i64,
+        skin: Option<&std::sync::Arc<crate::skin::Skin>>,
+    ) {
+        *image = animation::render_object_frame_with_skin(
             &self.objects,
             &self.times,
             time,
             &self.layout,
             Some(image),
             Some(&self.catcher),
+            skin.map(std::sync::Arc::as_ref),
         );
-        self.draw_misses(image, time);
-        self.catcher.draw_catcher_cpu(image, time, &self.layout);
+        let mut target = crate::render::shared::draw::SkinnedImg::new(image, skin, time);
+        self.draw_misses(&mut target, time);
+        self.draw_lighting(&mut target, time);
+        self.catcher
+            .draw_catcher_cpu_with_skin(image, time, &self.layout, skin);
     }
     pub fn draw_scene(&self, scene: &mut FrameSceneBuilder, time: i64) {
         crate::render::wgpu::modes::catch::draw_objects_scene(
@@ -147,10 +156,20 @@ impl ReplayRenderPlan {
             Some(&self.catcher),
         );
         self.draw_misses(scene, time);
+        self.draw_lighting(scene, time);
         self.catcher.draw_catcher_scene(scene, time, &self.layout);
     }
     pub fn draw_overlay(&self, image: &mut Img, time: i64) {
         self.overlay_to(image, time);
+    }
+    pub fn draw_overlay_with_skin(
+        &self,
+        image: &mut Img,
+        time: i64,
+        skin: Option<&std::sync::Arc<crate::skin::Skin>>,
+    ) {
+        let mut target = crate::render::shared::draw::SkinnedImg::new(image, skin, time);
+        self.overlay_to(&mut target, time);
     }
     pub fn draw_scene_overlay(&self, scene: &mut FrameSceneBuilder, time: i64) {
         self.overlay_to(scene, time);
@@ -162,14 +181,34 @@ impl ReplayRenderPlan {
             .misses
             .partition_point(|(at, _, _)| *at <= time as f64 - 250.0);
         let hi = self.misses.partition_point(|(at, _, _)| *at <= time as f64);
-        for (at, x, sprite) in &self.misses[lo..hi] {
+        let skin = target.skin().cloned();
+        for &(at, object_id, ref sprite) in &self.misses[lo..hi] {
+            let object = &self.prepared.objects[object_id];
             let age = time as f64 - at;
             let center = [
-                layout.playfield_left + x * layout.playfield_scale,
+                layout.playfield_left + object.x * layout.playfield_scale,
                 layout.playfield_top
                     + STABLE_CATCHER_Y * layout.playfield_scale
                     + age * layout.pixels_per_ms,
             ];
+            if let Some(skin) = skin.as_deref() {
+                let diameter = crate::render::cpu::modes::catch::drawing::object_diameter(
+                    layout.object_scale,
+                    layout.playfield_scale,
+                    object.scale_factor,
+                );
+                let alpha = ((1.0 - age / 250.0).clamp(0.0, 1.0) * 255.0).round() as u8;
+                if super::skin::draw_catch_object_skin(
+                    skin,
+                    object,
+                    center,
+                    diameter,
+                    alpha,
+                    |skin_sprite, spec| target.skin_sprite(skin_sprite, spec),
+                ) {
+                    continue;
+                }
+            }
             target.sprite_opacity(
                 sprite,
                 (center[0] - f64::from(sprite.w) / 2.0).round() as i64,
@@ -178,45 +217,53 @@ impl ReplayRenderPlan {
             );
         }
     }
-    fn overlay_to(&self, target: &mut impl OverlayCanvas, time: i64) {
+    fn draw_lighting(&self, target: &mut impl OverlayCanvas, time: i64) {
+        let Some(skin) = target.skin().cloned() else {
+            return;
+        };
+        if skin.catch.catcher_idle.is_none() && skin.catch.fruit_pear.is_none() {
+            return;
+        }
         let layout = &self.layout;
-        let scale = layout.render_scale;
+        let y = layout.playfield_top
+            + STABLE_CATCHER_Y * layout.playfield_scale
+            + self.path.plate_offset(Some(&skin), time, layout);
+        let x = self.path.position_at(time);
+        let unit = layout.object_scale.abs() * layout.playfield_scale;
         for event in self
             .gameplay
-            .events_between(time as f64 - 800.0, time as f64)
+            .events_between(time as f64 - 700.0, time as f64)
         {
-            if event.kind != crate::gameplay::events::EventKind::Judgement
-                || event.result.is_hit()
-                || event.maximum == crate::gameplay::events::HitResult::LargeBonus
+            if event.kind != crate::gameplay::events::EventKind::Judgement || !event.result.is_hit()
             {
                 continue;
             }
             let object = &self.prepared.objects[event.object_id];
-            let age = time as f64 - event.time;
-            let position = [
-                layout.playfield_left + object.x * layout.playfield_scale,
-                layout.playfield_top + STABLE_CATCHER_Y * layout.playfield_scale - 20.0 * scale,
+            let dx = object.x
+                - event
+                    .position
+                    .map_or(256.0, |p| f64::from(p[0]).clamp(0.0, 512.0));
+            let center = [
+                (layout.playfield_left + (x + dx) * layout.playfield_scale) as f32,
+                y as f32,
             ];
-            if event.result == crate::gameplay::events::HitResult::Miss {
-                feedback::draw_judgement(
-                    target,
-                    &self.feedback,
-                    event.result,
-                    event.id,
-                    position,
-                    scale,
-                    age,
-                );
-            } else if age < 600.0 {
-                target.additive_transformed(
-                    &self.feedback.tick_misses[1],
-                    position,
-                    1.0,
-                    0.0,
-                    1.0 - age / 600.0,
-                );
-            }
+            let age = (time as f64 - event.time) as f32;
+            let combo = self.gameplay.state_at(event.time).combo;
+            super::skin::draw_lighting(
+                target,
+                &skin.catch,
+                object,
+                center,
+                unit as f32,
+                age,
+                combo,
+            );
         }
+    }
+
+    fn overlay_to(&self, target: &mut impl OverlayCanvas, time: i64) {
+        let layout = &self.layout;
+        let scale = layout.render_scale;
         if let Some(timeline) = &self.flashlight {
             let mask = Flashlight {
                 center: [
@@ -298,12 +345,12 @@ mod tests {
         config.render.standard.mp4.SCALE = 2.0;
         crate::config::with_config(Arc::new(config), || {
             let map = crate::parse_beatmap_bytes(include_bytes!(
-                "../../../assets/test-fixtures/replay-catch.osu"
+                "../../../../assets/test-fixtures/replay-catch.osu"
             ))
             .unwrap();
             let document = Arc::new(
                 parse_osr(include_bytes!(
-                    "../../../assets/test-fixtures/replay-catch.osr"
+                    "../../../../assets/test-fixtures/replay-catch.osr"
                 ))
                 .unwrap(),
             );

@@ -9,9 +9,10 @@ use osu_beatmap_preview_core::model::{Beatmap, TimingPoint};
 use osu_beatmap_preview_core::processing::parse::round_half_even;
 use osu_beatmap_preview_core::processing::timeline::TimeAxis;
 use osu_beatmap_preview_core::render::cpu::modes::catch::png::{
-    ceil_div, predominant_measure_aligned_height, render_catch_png_scene, CatchPngLayout,
+    ceil_div, predominant_measure_aligned_height, render_catch_png_scene_with_skin, CatchPngLayout,
     RedlineSection, TimingLine,
 };
+use osu_beatmap_preview_core::skin::Skin;
 use osu_beatmap_preview_core::support::error::{PreviewError, Result};
 use osu_beatmap_preview_core::support::timeout::RequestDeadline;
 use osu_beatmap_preview_core::{
@@ -238,6 +239,7 @@ pub(crate) fn render_catch_grid(
     time_axis: TimeAxis,
     segment: Option<PngSegment>,
     deadline: &RequestDeadline,
+    skin: Option<&Skin>,
 ) -> Result<PathBuf> {
     render_grid(
         beatmap,
@@ -247,6 +249,7 @@ pub(crate) fn render_catch_grid(
         segment,
         deadline,
         None,
+        skin,
     )
 }
 
@@ -256,6 +259,7 @@ pub(super) fn render_replay_grid(
     output_path: &Path,
     segment: Option<PngSegment>,
     deadline: &RequestDeadline,
+    skin: Option<&Skin>,
 ) -> Result<PathBuf> {
     render_grid(
         &prepared.beatmap,
@@ -265,9 +269,11 @@ pub(super) fn render_replay_grid(
         segment,
         deadline,
         Some((prepared, gameplay)),
+        skin,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_grid(
     beatmap: &Beatmap,
     output_path: &Path,
@@ -276,6 +282,7 @@ fn render_grid(
     segment: Option<PngSegment>,
     deadline: &RequestDeadline,
     replay: Option<(&PreparedCatch, &GameplayTimeline)>,
+    skin: Option<&Skin>,
 ) -> Result<PathBuf> {
     deadline.check()?;
     let hit_objects = match beatmap.hit_objects.as_catch() {
@@ -299,6 +306,7 @@ fn render_grid(
     )?;
     deadline.check()?;
     let chart_end_time = hit_objects.iter().map(|h| h.end_time).max().unwrap().max(1);
+    let chart_end_time = expanded_chart_end_time(chart_end_time, &render_objects);
     let chart_end_time = replay.map_or(chart_end_time, |(prepared, _)| {
         chart_end_time.max(prepared.last_end.ceil() as i64)
     });
@@ -346,7 +354,7 @@ fn render_grid(
         layout.state_panel_width =
             osu_beatmap_preview_core::render::cpu::modes::catch::png::replay::state_panel_width();
         layout.image_width += layout.column_count * layout.state_panel_width;
-        osu_beatmap_preview_core::render::cpu::modes::catch::png::replay::render_scene(
+        osu_beatmap_preview_core::render::cpu::modes::catch::png::replay::render_scene_with_skin(
             &layout,
             &render_objects,
             &timing_lines,
@@ -354,13 +362,21 @@ fn render_grid(
             prepared,
             gameplay,
             window.end_ms,
+            skin,
         )
     } else {
-        render_catch_png_scene(&layout, &render_objects, &timing_lines, time_axis)
+        render_catch_png_scene_with_skin(&layout, &render_objects, &timing_lines, time_axis, skin)
     };
 
     save_png(&image, output_path, deadline)?;
     Ok(output_path.to_path_buf())
+}
+
+/// 展开对象保留小数毫秒，整谱终点向上取整，避免尾果被整数窗口裁掉。
+fn expanded_chart_end_time(chart_end_time: i64, render_objects: &[RenderObject]) -> i64 {
+    render_objects.iter().fold(chart_end_time, |end, object| {
+        end.max(object.event_time_or_start().ceil() as i64)
+    })
 }
 
 /// 将渲染对象裁剪进渲染窗口并平移到窗口起点。
@@ -421,15 +437,18 @@ mod tests {
 
     #[test]
     fn full_chart_window_shifts_every_object_without_dropping() {
+        let mut tail = fruit(120_818);
+        tail.event_time = Some(120_818.118_644_067_79);
+        let mut render_objects = vec![fruit(1_000), tail];
         let window = PngWindow {
             start_ms: 1_000,
-            end_ms: 5_000,
+            end_ms: expanded_chart_end_time(120_818, &render_objects),
         };
-        let mut render_objects = vec![fruit(1_000), fruit(4_500)];
+        assert_eq!(window.end_ms, 120_819);
 
         window_render_objects(&mut render_objects, window);
 
         let times: Vec<i64> = render_objects.iter().map(|ro| ro.start_time).collect();
-        assert_eq!(times, vec![0, 3_500]);
+        assert_eq!(times, vec![0, 119_818]);
     }
 }
