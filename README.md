@@ -4,7 +4,7 @@
 Python 原生扩展。渲染器通过 PyO3 直接运行在 Python 进程内，不需要下载、配置或启动额外的
 可执行文件。
 
-> 当前为早期开发版本。0.1.16 使用上游 v1.7.0 的固定提交
+> 当前开发分支使用上游 v1.7.0 的固定提交
 > [`f6e2223`](https://github.com/2710165659/osu-beatmap-preview/commit/f6e222384b136bffe03c8c0c3106ed4a15baee59)。
 > 渲染器、CLI 和构建资源随仓库分发，确保各平台 wheel 使用相同的渲染行为。
 
@@ -89,7 +89,7 @@ BeatmapID 的 `.osu` 时，也可以传入 bid。
 Mania 的 PNG、GIF、MP4 回放预览。三种来源 `osr_file`、`score_id`、`user` 必须且只能选一种；
 游戏模式和模组从回放读取，不传 `convert` 或 `mods`。
 
-本地 PNG/GIF 只需 `.osr` 和与回放 MD5 匹配的原始 `.osu`，无需联网：
+默认配置下，本地 PNG/GIF 只需 `.osr` 和与回放 MD5 匹配的原始 `.osu`，无需联网。
 
 ```python
 from pathlib import Path
@@ -108,9 +108,11 @@ print(result["preview-img"])
 print(result["replay-info"])  # 玩家、模式、判定状态、回放身份及缓存信息
 ```
 
-MP4 还需要包含对应谱面与音频的 `.osz`，通过 `osz_file="map.osz"` 提供。
-缺少本地资源时，上游会通过官方 API 查找并下载；PNG/GIF 不会从 `.osz` 提取谱面，离线使用时
-需显式提供 `osu_file`。谱面 MD5 不匹配会立即报错，不会改用其他谱面。
+默认情况下，PNG/GIF 不会从 `.osz` 提取谱面，离线使用时需显式提供 `osu_file`。
+启用 `legacy_skin.ENABLE_BEATMAP_SKIN` 后，PNG/GIF 还需要通过 `osz_file` 提供谱面包才能离线渲染。
+此时可省略 `osu_file`，渲染器会从包中提取与回放 MD5 匹配的谱面。
+MP4 需要包含对应谱面与音频的 `.osz`。缺少本地资源时，渲染器会尝试通过官方 API 查找并下载。
+显式提供的谱面 MD5 不匹配时会立即报错，不会改用其他谱面。
 
 在线来源示例：
 

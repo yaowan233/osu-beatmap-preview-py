@@ -244,7 +244,7 @@ Mod 的效果与冲突规则遵循游戏。
 
 ## 配置
 
-默认值来自 [共享配置](../../assets/shared_config.yml)（`render`、`skin`）与 [CLI 配置](assets/cli_config.yml)（`paths`、`legacy_skin`、`download`、`timeout`、`advance`）。通常只需填写要覆盖的字段：
+默认值来自 [共享配置](../osu-beatmap-preview-core/assets/shared_config.yml)（`render`、`skin`）与 [CLI 配置](assets/cli_config.yml)（`paths`、`legacy_skin`、`download`、`timeout`、`advance`）。通常只需填写要覆盖的字段：
 
 ```text
 内嵌默认值 < 可执行文件同目录的 config.yml < --config
@@ -299,7 +299,7 @@ legacy_skin:
 
 将 `ENABLE_BEATMAP_SKIN` 设为 `true` 可长期启用谱面覆盖。`--beatmap-skin` 可在配置关闭时为本次请求开启。仅提供本地 `.osu` 时没有谱面包贴图。
 
-`OSU_RESOURCES_DLL_PATH` 可填写 lazer 的 `osu.Game.Resources.dll` 或 [Releases](https://github.com/2710165659/osu-beatmap-preview/releases) 中单独提供的 `osu-resource-legacy.dll` 路径，例如 `D:/osu/osu-resource-legacy.dll`。两者使用相同的 Classic 素材，精简版只保留 `Skins/Legacy`，适用[第三方许可](../../docs/THIRD_PARTY_NOTICES.md)。留空时缺图由程序默认绘制。
+`OSU_RESOURCES_DLL_PATH` 可填写 lazer 的 `osu.Game.Resources.dll` 或 [Releases](https://github.com/2710165659/osu-beatmap-preview/releases) 中单独提供的 `osu-resource-legacy.dll` 路径，例如 `D:/osu/osu-resource-legacy.dll`。两者使用相同的 Classic 素材，精简版只保留 `Skins/Legacy`，适用[第三方许可](https://github.com/2710165659/osu-beatmap-preview/blob/v1.7.0/docs/THIRD_PARTY_NOTICES.md)。留空时缺图由程序默认绘制。
 
 查找顺序为已启用的谱面贴图、用户皮肤、Classic、程序默认绘制。选择了用户皮肤（包括空包或仅含 `skin.ini` 的包）时可用 Classic 补图，用户配置仍生效。未选择用户皮肤时，仅当谱面提供当前模式的关键素材才启用 Classic，例如 Standard 的 `hitcircle`。单独填写 DLL 路径会保留默认样式。
 
