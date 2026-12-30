@@ -141,6 +141,9 @@ fn canonical_mod_token(raw: &str) -> String {
         ("CLASSIC", "CL"),
         ("RELAX", "RX"),
         ("SPUN-OUT", "SO"),
+        ("NO-FAIL", "NF"),
+        ("SUDDEN-DEATH", "SD"),
+        ("PERFECT", "PF"),
         ("AUTOPILOT", "AP"),
         ("ALTERNATE", "AL"),
         ("SINGLE-TAP", "SG"),
@@ -254,6 +257,8 @@ fn parse_one_token(token: &str, s: &mut ModSettings) -> Result<()> {
         "DS" => s.dual_stage = true,
         "IN" => s.inverse = true,
         "HO" => s.hold_off = true,
+        // 失败条件只影响游玩，谱面预览仅保留对应 token。
+        "NF" | "SD" | "PF" => {}
         _ => {
             return Err(PreviewError::new(format!(
                 "unknown or unsupported mod token: '{token}'"

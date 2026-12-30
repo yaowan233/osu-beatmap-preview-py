@@ -69,6 +69,9 @@ with Image.open(result['preview-img']) as image:
     "mode,mods",
     [
         (0, "hd+hr+dt"),
+        (0, "dt+sd"),
+        (0, "dt+nf"),
+        (0, "dt+pf"),
         (1, "sw+hr+cs+dt"),
         (3, "in+cs+ht"),
         (0, "mr+nc"),
