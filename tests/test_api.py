@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 
 import osu_beatmap_preview as preview
@@ -56,8 +57,8 @@ async def test_generate_preview_async_uses_same_api(monkeypatch: pytest.MonkeyPa
     assert await preview.generate_preview_async(456, format="png") == {"preview-img": "preview.png"}
 
 
-def test_native_extension_uses_updated_version() -> None:
-    assert preview.__version__ == "0.1.17"
+def test_native_extension_matches_package_version() -> None:
+    assert preview.__version__ == version("osu-beatmap-preview-py")
 
 
 @pytest.mark.parametrize(

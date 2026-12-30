@@ -28,7 +28,6 @@ def git(root: Path, *args: str) -> str:
     ).strip()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="check_upstream uses tomllib")
 def test_prepare_upstream_update(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import tomllib
 

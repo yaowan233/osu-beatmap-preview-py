@@ -10,6 +10,8 @@ Python 原生扩展。渲染器通过 PyO3 直接运行在 Python 进程内，�
 
 ## 安装
 
+支持 CPython 3.11–3.15，预编译 wheel 使用 Python 3.11 的稳定 ABI。
+
 ```bash
 pip install osu-beatmap-preview-py
 ```
